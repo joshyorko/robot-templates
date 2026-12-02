@@ -55,6 +55,7 @@ class VerifyTest(unittest.TestCase):
             archive.writestr("rcc-environment/manifest.json", self.archive_manifest)
         digest = self.environment_digest
         self.json("roots.json", {"fixture-key": self.public})
+        self.json("metadata-roots.json", {"fixture": True})
         prefix = "carrier/sha256/" + digest.split(":", 1)[1] + "/"
         for kind, data in {
             "provenance": {"platform": "linux_amd64"}, "sbom": {"fixture": True},
@@ -62,12 +63,14 @@ class VerifyTest(unittest.TestCase):
             "signature": {"signatures": [{"artifactDigest": digest, "keyID": "fixture-key", "algorithm": "Ed25519", "signature": self.signature}]},
         }.items():
             self.json(prefix + kind + ".json", dict(data, artifactDigest=digest))
+        self.json(prefix + "metadata.json", {"fixture": True})
         source = source_digest(self.root / "source")
         self.manifest = {
             "schema": 1, "run_id": "unit-test-fabricated-evidence",
             "environment_digest": digest, "source_digest": source,
             "rcc_sha256": pin, "rcc_binary": "tools/rcc", "source": "source", "corpus": "corpus",
             "corpus_sha256": sha256(self.root / "corpus/corpus.json"),
+            "metadata_roots_sha256": sha256(self.root / "metadata-roots.json"),
             "roots_sha256": sha256(self.root / "roots.json"),
             "archive": {"path": "environment.rcca", "bytes": (self.root / "environment.rcca").stat().st_size,
                         "members": 1, "sha256": sha256(self.root / "environment.rcca")},
@@ -110,9 +113,9 @@ class VerifyTest(unittest.TestCase):
                            {"Destination": "/carrier", "Source": str(self.root / "carrier"), "RW": False},
                            {"Destination": "/rcc-home", "Source": str(self.root / "workers" / name / "home"), "RW": True}]
                           + [{"Destination": destination, "Source": str(self.root / {
-                              "/roots.json": "roots.json", "/corpus": "corpus", "/ca.pem": "ca.pem",
+                              "/roots.json": "roots.json", "/metadata-roots.json": "metadata-roots.json", "/corpus": "corpus", "/ca.pem": "ca.pem",
                               "/usr/local/bin/rcc": "tools/rcc", "/environment.rcca": "environment.rcca", "/token": "secrets/token"}[destination]), "RW": False}
-                             for destination in ("/roots.json", "/corpus", "/ca.pem", "/usr/local/bin/rcc", "/environment.rcca" if worker["offline"] else "/token")]
+                             for destination in ("/roots.json", "/metadata-roots.json", "/corpus", "/ca.pem", "/usr/local/bin/rcc", "/environment.rcca" if worker["offline"] else "/token")]
                           + [{"Destination": destination, "Source": str(self.root / "workers" / name / ("output" if destination.endswith("output") else "")), "RW": True}
                              for destination in ("/work", "/work/output")]}])
             (self.root / worker["output"]).mkdir(parents=True)
