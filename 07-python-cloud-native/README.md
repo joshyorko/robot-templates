@@ -1,6 +1,6 @@
 # RCC Cloud-Native + .rcca Environment Artifact Template
 
-This is a runnable, **self-hosted RCC v18.19.7** example. It goes beyond
+This is a runnable, **self-hosted RCC v18.20.0** example. It goes beyond
 `06-python-uv-native` by showing how to build an environment once, publish its
 content-addressed `sha256:` Environment Artifact, acquire it from another
 worker, hold an execution lease, reuse it with the provider offline, and
@@ -10,7 +10,7 @@ export/import a `.rcca` archive without Robocorp Control Room.
 
 ### Clean Room on a local Linux amd64 host
 
-Prerequisites: checksum-verified RCC v18.19.7, OpenSSL 3, and a working local
+Prerequisites: checksum-verified RCC v18.20.0, OpenSSL 3, and a working local
 Docker engine. Provision an approved glibc-based Python 3.12 container image
 first. Set `CLEAN_ROOM_IMAGE` to its local `sha256:` image ID or digest-pinned
 reference. The conductor never pulls images or installs host packages. It
@@ -54,7 +54,7 @@ performance or 90-second runtime claim is made.
 
 ### Original lifecycle smoke
 
-Run from the template directory, on Linux or macOS:
+Run from the template directory on Linux amd64 with Bash, jq, Python 3, and OpenSSL 3:
 
 ```sh
 cd 07-python-cloud-native
@@ -62,7 +62,7 @@ rcc version
 rcc run -r robot.yaml -t RunTask --silent
 cat output/cloud-native-smoke.json
 
-# Full 3-home proof (requires Bash and jq):
+# Signed three-home lifecycle and synthetic PDF redaction:
 bash scripts/smoke-lifecycle.sh
 
 # Optional storage backend comparison:
@@ -77,17 +77,19 @@ online worker and offline worker all use `RCC_HOLOTREE_MODE=private` and
 different `ROBOCORP_HOME` directories. Source task output is in
 `output/cloud-native-smoke.json` (plus RCC task logs).
 
-The strict trust failure is **intentional**: unsigned local artifacts cannot
-pass `--strict-remote`. The script uses `--permissive-local` **only** for
-unsigned artifacts on an unauthenticated loopback provider. Production
-acquisition must be signed and strict.
+The loopback provider uses HTTP for this local smoke. The script signs the
+environment with an ephemeral Ed25519 key, rejects an untrusted signer, and
+uses strict trust with the demo public root for online acquisition, warm
+reuse, and offline archive acquisition. The online and offline leases render
+the same synthetic PDF and must produce identical redacted outputs. Use the
+authenticated HTTPS edge in Clean Room for shared worker transport.
 
 ## Architecture
 
 ```text
 robot.yaml + tasks.py     (source, separate from environment)
          |
-RCC producer: pinned Python + pinned uv -> Environment Artifact v1
+RCC producer: Rattler Python + RCC’s bundled uv -> Environment Artifact v1
          |                                   |
          |                     detached provenance / SBOM / trust
          v                                   |
@@ -123,7 +125,7 @@ acceptance path and must be verified on the target platform and trust policy.
 
 - `tasks.py` — real `robocorp.tasks` source entry point and JSON receipt.
 - `robot.yaml` — task wiring and artifact output configuration.
-- `conda.yaml` — RCC native uv bootstrap and package pins; no `channels`.
+- `conda.yaml` — Rattler-owned Python and pinned PyPI dependencies installed by RCC’s bundled uv.
 - `scripts/smoke-lifecycle.sh` — runnable lifecycle and trust regression.
 - [Deployment](docs/deployment.md) — signed remote transport, detached
   carrier, offline bundles, lifecycle repair, capacity and coordinator seam.

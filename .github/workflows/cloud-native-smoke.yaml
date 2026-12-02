@@ -27,26 +27,32 @@ jobs:
           python3 -m py_compile 07-python-cloud-native/tasks.py
           command -v jq
 
-      - name: Install checksum-verified RCC v18.19.6
+      - name: Install checksum-verified RCC v18.20.0
         run: |
           curl -fsSL --retry 3 --retry-delay 2 \
-            https://github.com/joshyorko/rcc/releases/download/v18.19.6/rcc-linux64 \
+            https://github.com/joshyorko/rcc/releases/download/v18.20.0/rcc-linux64 \
             -o "$RUNNER_TEMP/rcc"
           printf '%s  %s\n' \
-            '2036b84ec8637e76ea41ab90abd2963357b1fed5ceb9a4e58fe852c67baaff1e' \
+            'b771816ae1f051528867ea4f9ee4fbdc1f47220203b79f083e7b7dc2e22fb72b' \
             "$RUNNER_TEMP/rcc" | sha256sum --check -
           chmod +x "$RUNNER_TEMP/rcc"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-      - name: Run RCC-managed source task
+      - name: Verify signed PDF lifecycle and offline .rcca
         working-directory: 07-python-cloud-native
         env:
-          ROBOCORP_HOME: ${{ runner.temp }}/rcc-source-smoke
-        run: |
-          rcc version
-          rcc run -r robot.yaml -t RunTask --silent
-          test -s output/cloud-native-smoke.json
-
-      - name: Verify A-to-B artifact lifecycle and offline .rcca
-        working-directory: 07-python-cloud-native
+          TMPDIR: ${{ runner.temp }}
         run: bash scripts/smoke-lifecycle.sh
+
+      - name: Verify the distributable template
+        run: |
+          template=07-python-cloud-native
+          bundle="$RUNNER_TEMP/$template.zip"
+          rcc robot wrap -d "$template" -z "$bundle"
+          unzip -tq "$bundle"
+          for file in conda.yaml robot.yaml clean-room-environment.yaml clean-room-robot.yaml redactor/engine.py scripts/smoke-lifecycle.sh; do
+            unzip -p "$bundle" "$file" | cmp "$template/$file" -
+          done
+          unzip -Z1 "$bundle" | awk '
+            /(^|\/)(output|__pycache__|\.rcc-home|\.git|\.venv|secrets)(\/|$)|(^|\/)\.env[^/]*$|\.(rcca|zip|pyc)$/ {bad=1; print}
+            END {exit bad}'

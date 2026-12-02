@@ -26,8 +26,7 @@ from redactor.integrity import source_digest
 
 HEX = re.compile(r"[0-9a-f]{64}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-RCC_SHA256 = "f8e0394be7f47ee84d6f4cd734822b87b492a4d6102f977f6a18f29453703d48"
-RCC_PREVIOUS_SHA256 = "2036b84ec8637e76ea41ab90abd2963357b1fed5ceb9a4e58fe852c67baaff1e"
+RCC_SHA256 = "b771816ae1f051528867ea4f9ee4fbdc1f47220203b79f083e7b7dc2e22fb72b"
 
 
 def require(condition, message):
@@ -400,7 +399,7 @@ def verify(root, *, require_closure=True):
         require(DIGEST.fullmatch(manifest["environment_digest"]), "Invalid environment identity")
         require(DIGEST.fullmatch(manifest["source_digest"]), "Invalid source identity")
         require(HEX.fullmatch(manifest["rcc_sha256"]), "Missing RCC binary identity")
-        require(manifest["rcc_sha256"] in (RCC_SHA256, RCC_PREVIOUS_SHA256)
+        require(manifest["rcc_sha256"] == RCC_SHA256
                 and sha256(inside(root, manifest["rcc_binary"])) == manifest["rcc_sha256"],
                 "RCC binary checksum mismatch")
         source = inside(root, manifest["source"])

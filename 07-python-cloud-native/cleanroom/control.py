@@ -24,8 +24,7 @@ from cleanroom.recorder import Recorder, report, start_server
 from redactor.corpus import generate
 from redactor.integrity import source_digest
 
-RCC_SHA256 = "f8e0394be7f47ee84d6f4cd734822b87b492a4d6102f977f6a18f29453703d48"
-RCC_PREVIOUS_SHA256 = "2036b84ec8637e76ea41ab90abd2963357b1fed5ceb9a4e58fe852c67baaff1e"
+RCC_SHA256 = "b771816ae1f051528867ea4f9ee4fbdc1f47220203b79f083e7b7dc2e22fb72b"
 TEMPLATE = Path(__file__).resolve().parent.parent
 DEFAULT_IMAGE = "docker.io/library/python@sha256:c00fc7b44d844b6da22861ec24af43968a5200eac4ec607b4725d585165d6b49"
 
@@ -45,7 +44,7 @@ def write_json(path, value, *, canonical=False):
 
 
 def check_binary(path):
-    if sha(path) not in (RCC_SHA256, RCC_PREVIOUS_SHA256):
+    if sha(path) != RCC_SHA256:
         raise ValueError("RCC binary checksum mismatch; refusing execution")
     return str(Path(path).resolve())
 
@@ -145,7 +144,7 @@ class Lab:
         if sys.platform != "linux" or os.uname().machine != "x86_64":
             raise RuntimeError("Clean Room requires linux_amd64")
         if not self.rcc:
-            raise RuntimeError("Install checksum-verified RCC v18.19.7 first")
+            raise RuntimeError("Install checksum-verified RCC v18.20.0 first")
         self.rcc = check_binary(self.rcc)
         self.command([self.rcc, "version"], "rcc-version",
                      env=dict(os.environ, ROBOCORP_HOME=str(self.root / "preflight-home"), RCC_HOLOTREE_MODE="private"))

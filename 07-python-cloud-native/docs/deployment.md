@@ -1,7 +1,7 @@
 # Production deployment: immutable environments without Control Room
 
 The local smoke intentionally uses unsigned artifacts; do not copy its
-`--permissive-local` policy to a remote worker. For RCC >= v18.19.6,
+`--permissive-local` policy to a remote worker. For RCC >= v18.20.0,
 use these independently owned boundaries:
 
 | Component | Ownership |
