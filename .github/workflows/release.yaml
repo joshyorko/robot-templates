@@ -68,6 +68,8 @@ jobs:
           smoke 04-python-assistant-ai --dev -t SmokeLocal
           smoke 05-python-action-server-work-items --dev -t SmokeSQLite -e devdata/env-sqlite-producer.json
           smoke 06-python-uv-native -t RunTask
+          smoke 07-python-cloud-native -t RunTask
+          jq -e '.status == "ok"' 07-python-cloud-native/output/cloud-native-smoke.json
           test -s 06-python-uv-native/output/uv-native-smoke.txt
 
           for template in 01-python 03-python-work-items; do

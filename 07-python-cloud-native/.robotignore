@@ -1,0 +1,13 @@
+output
+__pycache__
+.git
+.rcc-home
+.venv
+.vscode
+.DS_Store
+cloud-native-bundle.py
+*.rcca
+*.zip
+*.pyc
+.env*
+secrets
