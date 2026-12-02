@@ -252,24 +252,27 @@ class Lab:
                       "-keyout", secret / "tls.key", "-out", self.root / "ca.pem"], "demo-tls")
 
     def build(self):
-        name = self.names["builder"]
-        self.container(name, "bridge", [(self.rcc, "/usr/local/bin/rcc", True),
-                       (self.root / "source", "/src", True), (self.root / "builder", "/rcc-home", False),
-                       (self.root / "provider", "/rcc-home/artifacts/v1/provider", False),
-                       (self.root / "carrier", "/carrier", False), (self.root / "secrets/seed", "/seed", True),
-                       (self.root / "roots.json", "/roots.json", True),
-                       (self.root, "/run-data", False)])
-        published = self.json_exec(name, ["rcc", "env", "publish", "--robot", "/src/clean-room-robot.yaml",
-                      "--provider", "local", "--trust-carrier", "/carrier", "--trust-carrier-type", "filesystem",
-                      "--signing-key", "/seed", "--signing-key-id", "clean-room-demo", "--json"], "publish", 1200)
+        # The trusted builder runs on the host. Worker isolation starts at acquisition.
+        home = self.root / "builder"
+        env = dict(os.environ, ROBOCORP_HOME=str(home), RCC_HOLOTREE_MODE="private")
+
+        def builder(args, evidence, timeout=900):
+            _, output = self.command([self.rcc, *args], evidence, timeout=timeout, env=env)
+            return json.loads(output)
+
+        carrier = self.root / "carrier"
+        published = builder(["env", "publish", "--robot", self.root / "source/clean-room-robot.yaml",
+                             "--provider", "local", "--trust-carrier", carrier, "--trust-carrier-type", "filesystem",
+                             "--signing-key", self.root / "secrets/seed", "--signing-key-id", "clean-room-demo",
+                             "--json"], "publish", 1200)
         digest = published["artifactDigest"]
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             raise RuntimeError("Publish did not return canonical environment digest")
         self.manifest["environment_digest"] = digest
         seal(self.rcc, self.root, self.root / "carrier", digest)
         self.manifest["metadata_roots_sha256"] = sha(self.root / "metadata-roots.json")
-        self.json_exec(name, ["rcc", "env", "export", "--artifact", digest, "--provider", "local",
-                      "--output", "/run-data/environment.rcca"], "export")
+        builder(["env", "export", "--artifact", digest, "--provider", "local",
+                 "--output", self.root / "environment.rcca"], "export")
         self.manifest["archive"] = archive_info(self.root / "environment.rcca")
         self.manifest["carrier"] = {"sealed_at": datetime.now(timezone.utc).isoformat(), "files": {
             str(p.relative_to(self.root)): sha(p) for p in sorted((self.root / "carrier").rglob("*.json"))}}
@@ -281,17 +284,20 @@ class Lab:
         # Repeat publish into a DIFFERENT carrier; never mutate the trusted original.
         # No key rotation unless empirical payload identity and trusted carrier update work.
         (self.root / "repeat-carrier").mkdir()
-        repeated = self.json_exec(name, ["rcc", "env", "publish", "--robot", "/src/clean-room-robot.yaml",
-                       "--provider", "local", "--trust-carrier", "/run-data/repeat-carrier",
-                       "--trust-carrier-type", "filesystem", "--signing-key", "/seed",
-                       "--signing-key-id", "clean-room-demo", "--json"], "repeat-publish", 1200)
+        repeated = builder(["env", "publish", "--robot", self.root / "source/clean-room-robot.yaml",
+                            "--provider", "local", "--trust-carrier", self.root / "repeat-carrier",
+                            "--trust-carrier-type", "filesystem", "--signing-key", self.root / "secrets/seed",
+                            "--signing-key-id", "clean-room-demo", "--json"], "repeat-publish", 1200)
         write_json(self.root / "rotation-spike.json", {
             "same_digest": repeated.get("artifactDigest") == digest,
             "status": "not-demonstrated", "reason": "Rotation is optional; no trusted carrier update performed",
             "environment_payload_uploaded_bytes": repeated.get("uploadedBytes")})
-        self.execute(name, ["rcc", "env", "acquire", "--archive", "/run-data/environment.rcca",
-                     *self.trust_args("/run-data/metadata-roots.json", "/rcc-home/metadata-state"), "--json"], "builder-strict-acquire")
-        self.command([self.engine, "stop", name], "stop-builder")
+        builder(["env", "acquire", "--archive", self.root / "environment.rcca",
+                 "--trust-carrier", carrier, "--trust-carrier-type", "filesystem",
+                 "--trust-roots", self.root / "roots.json",
+                 "--metadata-trust-roots", self.root / "metadata-roots.json",
+                 "--metadata-state", home / "metadata-state", "--strict-remote", "--json"],
+                "builder-strict-acquire")
         for filename in ("seed", "signing.pem", "signing.der", "public.der"):
             (self.root / "secrets" / filename).unlink()
 
@@ -313,7 +319,7 @@ class Lab:
         self.container(self.names["edge"], network,
                        [(self.rcc, "/usr/local/bin/rcc", True), (self.root / "source", "/src", True),
                         (self.root / "edge-home", "/rcc-home", False),
-                        (self.root / "provider", "/provider", False), (self.root / "ca.pem", "/ca.pem", True),
+                        (self.root / "builder/artifacts/v1/provider", "/provider", False), (self.root / "ca.pem", "/ca.pem", True),
                         (self.root / "secrets", "/secrets", True)],
                        ["python", "-c", startup], ["--network-alias", "clean-room-edge"])
         # Read credentials in-container from mounted file, never in argv/env/logs.
@@ -350,7 +356,7 @@ class Lab:
         self.container(self.names["edge"], network,
                        [(self.rcc, "/usr/local/bin/rcc", True), (self.root / "source", "/src", True),
                         (self.root / "edge-home", "/rcc-home", False),
-                        (self.root / "provider", "/provider", False), (self.root / "ca.pem", "/ca.pem", True),
+                        (self.root / "builder/artifacts/v1/provider", "/provider", False), (self.root / "ca.pem", "/ca.pem", True),
                         (self.root / "secrets", "/secrets", True)],
                        ["python", "-c", startup], ["--network-alias", "clean-room-edge"])
         self.execute(self.names["edge"], ["python", "-c", ready], "edge-readonly-ready", timeout=20)

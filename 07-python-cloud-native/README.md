@@ -29,7 +29,7 @@ to independently check the latest run, `rcc run -t Down` to remove only its
 labelled resources, and `rcc run -t Contract` for protocol and evidence tests.
 `--root` selects a specific saved run for the underlying control CLI.
 
-Only the builder downloads packages. Workers have private `/rcc-home` mounts,
+Only the trusted host builder downloads packages. It builds in a private RCC home before isolated workers acquire the artifact. Workers have private `/rcc-home` mounts,
 read-only verified source and a trusted deployment-owned detached carrier.
 The HTTPS edge shares the loopback provider's container namespace, requires
 authentication, publishes no host port and denies admin and trust writes.
