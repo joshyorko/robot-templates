@@ -5,174 +5,115 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version tag (e.g., v1.0.0)'
-        required: true
-        default: 'v1.0.0'
+
+permissions:
+  contents: write
 
 env:
-  RCC_VERSION: v18.19.7
-  RCC_CACHE_VERSION: v2
-  ROBOCORP_HOME: ${{ github.workspace }}/.rcc_home
+  RCC_VERSION: v18.20.0
+  # SHA-256 of rcc-linux64 in the joshyorko/rcc v18.20.0 release metadata.
+  RCC_SHA256: b771816ae1f051528867ea4f9ee4fbdc1f47220203b79f083e7b7dc2e22fb72b
 
 jobs:
-  warm-holotree:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Install RCC
-        run: |
-          mkdir -p .tools/rcc/${{ env.RCC_VERSION }}
-          curl -sSL https://github.com/joshyorko/rcc/releases/download/${{ env.RCC_VERSION }}/rcc-linux64 -o .tools/rcc/${{ env.RCC_VERSION }}/rcc
-          chmod +x .tools/rcc/${{ env.RCC_VERSION }}/rcc
-          echo "${GITHUB_WORKSPACE}/.tools/rcc/${{ env.RCC_VERSION }}" >> "$GITHUB_PATH"
-          export PATH="${GITHUB_WORKSPACE}/.tools/rcc/${{ env.RCC_VERSION }}:$PATH"
-          rcc version
-
-      - name: Cache ROBOCORP_HOME
-        uses: actions/cache@v5
-        with:
-          path: ${{ env.ROBOCORP_HOME }}
-          key: rcc-home-${{ env.RCC_CACHE_VERSION }}-${{ runner.os }}-${{ env.RCC_VERSION }}-${{ hashFiles('**/robot.yaml','**/conda.yaml') }}
-          restore-keys: |
-            rcc-home-${{ env.RCC_CACHE_VERSION }}-${{ runner.os }}-${{ env.RCC_VERSION }}-
-
-      - name: Disable RCC telemetry
-        run: rcc config identity -t
-
-      - name: Warm Holotree for all templates
-        run: |
-          # Pre-warm holotree environments for each template
-          for dir in */; do
-            if [[ "$dir" == .* ]] || [[ "$dir" == "dist/" ]] || [[ "$dir" == "maintenance-robot/" ]]; then
-              continue
-            fi
-            if [ -f "${dir}robot.yaml" ]; then
-              name=$(basename "$dir")
-              echo "Warming holotree for: $name"
-              rcc holotree variables -r "${dir}robot.yaml" --silent || true
-            fi
-          done
-          rcc holotree list || true
-
   release:
     runs-on: ubuntu-latest
-    needs: warm-holotree
-    permissions:
-      contents: write
-    
+    timeout-minutes: 25
     steps:
-      - name: Checkout repository
+      - name: Check release tag
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+
+      - name: Checkout release source
         uses: actions/checkout@v5
-
-      - name: Get version
-        id: version
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "VERSION=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "VERSION=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Install RCC
-        run: |
-          mkdir -p .tools/rcc/${{ env.RCC_VERSION }}
-          curl -sSL https://github.com/joshyorko/rcc/releases/download/${{ env.RCC_VERSION }}/rcc-linux64 -o .tools/rcc/${{ env.RCC_VERSION }}/rcc
-          chmod +x .tools/rcc/${{ env.RCC_VERSION }}/rcc
-          echo "${GITHUB_WORKSPACE}/.tools/rcc/${{ env.RCC_VERSION }}" >> "$GITHUB_PATH"
-          export PATH="${GITHUB_WORKSPACE}/.tools/rcc/${{ env.RCC_VERSION }}:$PATH"
-          rcc version
-
-      - name: Cache ROBOCORP_HOME
-        uses: actions/cache@v5
         with:
-          path: ${{ env.ROBOCORP_HOME }}
-          key: rcc-home-${{ env.RCC_CACHE_VERSION }}-${{ runner.os }}-${{ env.RCC_VERSION }}-${{ hashFiles('**/robot.yaml','**/conda.yaml') }}
-          restore-keys: |
-            rcc-home-${{ env.RCC_CACHE_VERSION }}-${{ runner.os }}-${{ env.RCC_VERSION }}-
+          persist-credentials: false
 
-      - name: Disable RCC telemetry
-        run: rcc config identity -t
+      - name: Install verified RCC
+        shell: bash
+        run: |
+          bin="$RUNNER_TEMP/rcc-bin"
+          mkdir -p "$bin"
+          curl --fail --silent --show-error --location \
+            "https://github.com/joshyorko/rcc/releases/download/$RCC_VERSION/rcc-linux64" \
+            --output "$bin/rcc"
+          printf '%s  %s\n' "$RCC_SHA256" "$bin/rcc" | sha256sum --check
+          chmod +x "$bin/rcc"
+          echo "ROBOCORP_HOME=$RUNNER_TEMP/rcc-home" >> "$GITHUB_ENV"
+          echo "$bin" >> "$GITHUB_PATH"
 
-      - name: Wrap robot templates
+      - name: Qualify robot templates and maintenance
+        shell: bash
+        run: |
+          test "$(rcc version)" = "$RCC_VERSION"
+          scratch=$(mktemp -d "$RUNNER_TEMP/robot-templates.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          git archive HEAD | tar -x -C "$scratch"
+          git -C "$scratch" init --quiet
+          export PLAYWRIGHT_BROWSERS_PATH="$scratch/browser"
+          cd "$scratch"
+
+          smoke() (
+            cd "$1"
+            shift
+            rcc ht hash --json --show-blueprint conda.yaml
+            rcc run "$@"
+          )
+
+          smoke 01-python -t RunTask
+          grep -Fx 'Hello from the minimal Python robot.' 01-python/output/greeting.txt
+          smoke 02-python-browser -t BrowserExample
+          jq -e '.processed_orders == 3 and .ready_orders == 2' 02-python-browser/output/browser-smoke.json
+          smoke 03-python-work-items --dev -t TestWorkItems -e devdata/env-sqlite-producer.json
+          smoke 04-python-assistant-ai --dev -t SmokeLocal
+          smoke 05-python-action-server-work-items --dev -t SmokeSQLite -e devdata/env-sqlite-producer.json
+          smoke 06-python-uv-native -t RunTask
+          test -s 06-python-uv-native/output/uv-native-smoke.txt
+
+          for template in 01-python 03-python-work-items; do
+            rcc task script -r "$template/robot.yaml" --silent -- python -c \
+              'from importlib.metadata import version; assert version("pip") == "25.0.1"'
+          done
+
+          smoke maintenance-robot -t maintenance
+          jq -e '.downloads | type == "array"' maintenance-robot/output/maintenance_report.json
+          rcc task script -r maintenance-robot/robot.yaml --silent -- python -c \
+            'import ssl; from robocorp.tasks import cli; import truststore; assert ssl.SSLContext is truststore.SSLContext'
+
+      - name: Package and verify release assets
+        shell: bash
         run: |
           mkdir -p dist/templates
-          
-          # Wrap each template directory that contains a robot.yaml
-          for dir in */; do
-            # Skip hidden dirs, dist, maintenance-robot, and non-template directories
-            if [[ "$dir" == .* ]] || [[ "$dir" == "dist/" ]] || [[ "$dir" == "maintenance-robot/" ]]; then
-              continue
-            fi
-            
-            # Check if directory contains robot.yaml (is a valid robot)
-            if [ -f "${dir}robot.yaml" ]; then
-              name=$(basename "$dir")
-              echo "Wrapping template: $name"
-              rcc robot wrap -d "./$dir" -z "dist/templates/${name}.zip"
-            fi
-          done
-          
-          # List wrapped templates
-          echo "Wrapped templates:"
-          ls -la dist/templates/
+          awk 'in_templates && $1 ~ /^[0-9][0-9]-[a-z0-9-]+:$/ {sub(/:$/, "", $1); print $1} /^templates:$/ {in_templates=1}' \
+            templates.yaml > dist/template-names
+          test -s dist/template-names
+          while IFS= read -r template; do
+            rcc robot wrap -d "./$template" -z "dist/templates/$template.zip"
+            unzip -tq "dist/templates/$template.zip"
+            for manifest in conda.yaml robot.yaml; do
+              unzip -p "dist/templates/$template.zip" "$manifest" | cmp "$template/$manifest" -
+            done
+          done < dist/template-names
+          (cd dist/templates && zip ../templates.zip ./*.zip)
+          unzip -tq dist/templates.zip
+          sed 's/$/.zip/' dist/template-names | sort > dist/expected
+          unzip -Z1 dist/templates.zip | sort | diff -u dist/expected -
 
-      - name: Create templates.zip bundle
+          {
+            printf 'hash: %s\n' "$(sha256sum dist/templates.zip | cut -d' ' -f1)"
+            printf 'url: https://github.com/%s/releases/download/%s/templates.zip\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            printf 'date: %s\n' "$(date -u +%Y-%m-%d)"
+            sed -n '/^templates:$/,$p' templates.yaml
+            printf '\n'
+          } > dist/templates.yaml
+          sha256sum dist/templates.yaml dist/templates.zip
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cd dist/templates
-          zip ../templates.zip ./*.zip
-          cd ..
-          echo "Created templates.zip:"
-          ls -la templates.zip
-
-      - name: Calculate hash and update templates.yaml
-        run: |
-          HASH=$(sha256sum dist/templates.zip | cut -d' ' -f1)
-          DATE=$(date +%Y-%m-%d)
-          VERSION=${{ steps.version.outputs.VERSION }}
-          
-          # Read existing template descriptions
-          TEMPLATES=$(grep -A 100 "^templates:" templates.yaml | tail -n +2)
-          
-          cat > dist/templates.yaml << EOF
-          hash: ${HASH}
-          url: https://github.com/joshyorko/robot-templates/releases/download/${VERSION}/templates.zip
-          date: ${DATE}
-          templates:
-          ${TEMPLATES}
-          EOF
-          
-          # Clean up indentation
-          sed -i 's/^          //' dist/templates.yaml
-          
-          echo "Generated templates.yaml:"
-          cat dist/templates.yaml
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.version.outputs.VERSION }}
-          name: Templates ${{ steps.version.outputs.VERSION }}
-          body: |
-            ## Robot Templates Release
-            
-            This release contains the following templates:
-            - **01-python**: Python - Minimal
-            - **02-python-browser**: Python - Browser automation with Playwright
-            - **03-python-work-items**: Python - Producer-Consumer with actions-work-items
-            - **04-python-assistant-ai**: Python - Assistant AI Chat
-            - **05-python-action-server-work-items**: Python - Action Server Work Items
-            - **06-python-uv-native**: Python - UV Native
-            
-            ### Usage
-            ```bash
-            rcc robot initialize -t 01-python
-            ```
-          files: |
-            dist/templates.zip
-            dist/templates.yaml
-          draft: false
-          prerelease: false
+          gh release create "$GITHUB_REF_NAME" dist/templates.yaml dist/templates.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "Templates $GITHUB_REF_NAME" \
+            --notes 'Requires RCC v18.20.0 or newer. The distribution keeps the existing templates.yaml and templates.zip format. For older RCC versions, use the v15.0.0 catalog via RCC_AUTOUPDATES_TEMPLATES=https://github.com/joshyorko/robot-templates/releases/download/v15.0.0/templates.yaml.'

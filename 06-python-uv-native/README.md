@@ -3,11 +3,10 @@
 This template demonstrates RCC's uv-native environment mode for a plain
 `robocorp.tasks` automation.
 
-The pattern is in `conda.yaml`: there are no Conda channels. RCC installs the
-pinned `python` and `uv` entries directly, then uses uv inside the RCC holotree
-environment to install the packages listed under `pip:`. The host only needs
-the `rcc` CLI; do not install this template's Python packages into the Bluefin
-host or a separate project virtualenv for the normal smoke path.
+RCC v18.20.0 or newer reads the provider plan in `conda.yaml`. The `uv-runtime`
+layer installs the pinned Python, and the `uv` layer installs PyPI packages into
+that interpreter. RCC uses its bundled uv for both layers. The `uv` package pin
+supplies the executable available to tasks.
 
 This is not a standalone uv project. There is intentionally no
 `pyproject.toml` or `uv.lock` here. If you add those later, make that a separate
@@ -62,8 +61,8 @@ RCC under the configured `artifactsDir`.
 
 - `robot.yaml` defines the RCC task named `RunTask` and points it at the Python
   task `uv_native_smoke`.
-- `conda.yaml` is the uv-native environment contract. Keep `python` and `uv` at
-  the top level, and add normal Python package requirements under `pip:`.
+- `conda.yaml` uses `package-managers` to select `uv-runtime` for Python and
+  `uv` for PyPI. The nested `pip:` list groups PyPI requirements.
 - `tasks.py` is the automation entry point. Replace `uv_native_smoke` with your
   real task logic after the smoke run works.
 - `output/` is generated at runtime and ignored by git.
@@ -71,7 +70,7 @@ RCC under the configured `artifactsDir`.
 ## First Files To Edit
 
 1. Edit `tasks.py` when changing the automation behavior.
-2. Edit the `pip:` section in `conda.yaml` when adding Python dependencies.
+2. Add Python requirements to the nested `pip:` list in `conda.yaml`.
 3. Edit `robot.yaml` when renaming the RCC task or adding another task entry.
 
 Keep Python, pip, uv, and RCC responsibilities separate: Python code lives in

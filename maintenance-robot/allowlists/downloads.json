@@ -5,13 +5,12 @@
     "max_major": null,
     "include_prerelease": false,
     "targets": [
-      {"file": "01-python/conda.yaml", "patterns": ["uv=(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
-      {"file": "02-python-browser/conda.yaml", "patterns": ["uv=(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
-      {"file": "03-python-work-items/conda.yaml", "patterns": ["uv=(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
-      {"file": "04-python-assistant-ai/conda.yaml", "patterns": ["uv=(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
-      {"file": "05-python-action-server-work-items/conda.yaml", "patterns": ["uv=(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
-      {"file": "06-python-uv-native/conda.yaml", "patterns": ["uv=(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
-      {"file": "maintenance-robot/conda.yaml", "patterns": ["uv=(?P<version>[0-9]+(?:\\.[0-9]+)+)"]}
+      {"file": "01-python/conda.yaml", "patterns": ["uv==(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
+      {"file": "02-python-browser/conda.yaml", "patterns": ["uv==(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
+      {"file": "03-python-work-items/conda.yaml", "patterns": ["uv==(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
+      {"file": "04-python-assistant-ai/conda.yaml", "patterns": ["uv==(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
+      {"file": "05-python-action-server-work-items/conda.yaml", "patterns": ["uv==(?P<version>[0-9]+(?:\\.[0-9]+)+)"]},
+      {"file": "06-python-uv-native/conda.yaml", "patterns": ["uv==(?P<version>[0-9]+(?:\\.[0-9]+)+)"]}
     ]
   },
   "robocorp": {
