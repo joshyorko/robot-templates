@@ -128,7 +128,7 @@ def _fresh(timestamp, label):
 
 def _verify_carrier_binding(root, carrier, digest):
     prefix = "carrier/sha256/" + digest.split(":", 1)[1] + "/"
-    expected = {prefix + name + ".json" for name in ("provenance", "sbom", "signature", "revocations")}
+    expected = {prefix + name + ".json" for name in ("provenance", "sbom", "signature", "revocations", "metadata")}
     actual = {path.relative_to(root).as_posix() for path in (root / "carrier").rglob("*") if path.is_file()}
     require(set(carrier["files"]) == actual == expected, "Detached carrier membership mismatch")
     attachments = {}
@@ -211,7 +211,7 @@ def _verify_container(root, worker, network_name, homes, run_id, image_id):
                 and "podman.sock" not in mount.get("Source", "")
                 and "docker.sock" not in mount.get("Destination", "")
                 and "podman.sock" not in mount.get("Destination", ""), "Worker has engine socket")
-    read_only = {"/src", "/carrier", "/roots.json", "/corpus", "/ca.pem", "/usr/local/bin/rcc",
+    read_only = {"/src", "/carrier", "/roots.json", "/metadata-roots.json", "/corpus", "/ca.pem", "/usr/local/bin/rcc",
                  "/environment.rcca" if worker["offline"] else "/token"}
     read_write = {"/work", "/work/output", "/rcc-home"}
     require({mount.get("Destination") for mount in mounts} == read_only | read_write,
@@ -220,7 +220,7 @@ def _verify_container(root, worker, network_name, homes, run_id, image_id):
             "Worker mount write permissions mismatch")
     work = Path(worker["receipt"]).parent
     expected_sources = {"/src": root / "source", "/carrier": root / "carrier", "/roots.json": root / "roots.json",
-                        "/corpus": root / "corpus", "/ca.pem": root / "ca.pem", "/work": root / work,
+                        "/metadata-roots.json": root / "metadata-roots.json", "/corpus": root / "corpus", "/ca.pem": root / "ca.pem", "/work": root / work,
                         "/work/output": root / worker["output"], "/rcc-home": root / work / "home",
                         "/environment.rcca": root / "environment.rcca", "/token": root / "secrets/token"}
     for mount in mounts:
@@ -413,6 +413,8 @@ def verify(root, *, require_closure=True):
                 "Source digest mismatch")
         require(sha256(inside(root, manifest["corpus"]) / "corpus.json") == manifest["corpus_sha256"],
                 "Corpus truth manifest hash mismatch")
+        require(sha256(inside(root, "metadata-roots.json")) == manifest["metadata_roots_sha256"],
+                "Metadata trust roots hash mismatch")
         require(sha256(inside(root, "roots.json")) == manifest["roots_sha256"], "Site trust roots hash mismatch")
         _verify_archive(root, manifest["archive"], manifest["environment_digest"])
         _verify_carrier(root, manifest["carrier"])

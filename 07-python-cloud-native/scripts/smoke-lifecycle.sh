@@ -77,7 +77,9 @@ rcc env publish --robot clean-room-robot.yaml --provider local-demo \
   --signing-key "$root/seed" --signing-key-id lifecycle-demo --json > "$root/publish.json"
 digest="$(jq -er '.artifactDigest | select(test("^sha256:[0-9a-f]{64}$"))' "$root/publish.json")"
 rm -f -- "$root/key.pem" "$root/seed" "$root/public.der"
-trust_args=(--trust-carrier "$trust" --trust-carrier-type filesystem --trust-roots "$root/roots.json" --strict-remote)
+python3 -m cleanroom.metadata "$(command -v rcc)" "$root" "$trust" "$digest"
+metadata_args=(--metadata-trust-roots "$root/metadata-roots.json")
+trust_args=(--trust-carrier "$trust" --trust-carrier-type filesystem --trust-roots "$root/roots.json" "${metadata_args[@]}" --metadata-state "$root/online-metadata" --strict-remote)
 python3 -m redactor.corpus --output "$root/corpus" --count 1
 redact='import sys; sys.path.insert(0, sys.argv[1]); from redactor.engine import redact_document; redact_document(sys.argv[2], sys.argv[3], "doc-0001")'
 
@@ -92,7 +94,7 @@ rcc provider add local-demo --type http --url "$provider_url" --json > "$root/on
 jq -c 'with_entries(.key = "wrong-signer")' "$root/roots.json" > "$root/wrong-roots.json"
 if rcc env acquire --artifact "$digest" --provider local-demo \
   --trust-carrier "$trust" --trust-carrier-type filesystem \
-  --trust-roots "$root/wrong-roots.json" --strict-remote --json > "$root/strict-rejection.log" 2>&1; then
+  --trust-roots "$root/wrong-roots.json" "${metadata_args[@]}" --metadata-state "$root/negative-metadata" --strict-remote --json > "$root/strict-rejection.log" 2>&1; then
   echo "FAIL: strict-remote accepted an untrusted signer" >&2
   exit 1
 fi
@@ -119,6 +121,8 @@ jq -e --arg d "$digest" '.artifactDigest == $d' "$root/warm-acquire.json" >/dev/
 
 echo "[8/9] Third home: import .rcca without provider"
 export ROBOCORP_HOME="$offline"
+trust_args=(--trust-carrier "$trust" --trust-carrier-type filesystem --trust-roots "$root/roots.json"
+  "${metadata_args[@]}" --metadata-state "$root/offline-metadata" --strict-remote)
 rcc env acquire --archive "$root/environment.rcca" \
   "${trust_args[@]}" --json > "$root/offline-acquire.json"
 jq -e --arg d "$digest" '.artifactDigest == $d' "$root/offline-acquire.json" >/dev/null

@@ -42,8 +42,7 @@ redacted PNGs and text. It does **not** perform OCR. Verify checks labelled
 sensitive glyph pixels, unchanged safe pixels, expected text, byte determinism,
 strict acquisition/lease receipts, source/environment identities and archive
 limits. A `.rcca` holds the environment, not source or detached attestations.
-Artifact signatures do not authenticate the detached provenance/revocation
-metadata; that carrier is trusted local deployment input. No provider-only
+RCC v18.20.0 strict consumers verify both artifact signatures and separately signed v2 metadata. The demo keeps authority roots and rollback state outside the carrier. No provider-only
 compromise claim is made. `run-from-bundle` is not used.
 
 The separate headless CI workflow defaults to the tested digest-pinned image.
@@ -79,7 +78,7 @@ different `ROBOCORP_HOME` directories. Source task output is in
 
 The loopback provider uses HTTP for this local smoke. The script signs the
 environment with an ephemeral Ed25519 key, rejects an untrusted signer, and
-uses strict trust with the demo public root for online acquisition, warm
+uses strict trust with separate artifact and metadata authority roots for online acquisition, warm
 reuse, and offline archive acquisition. The online and offline leases render
 the same synthetic PDF and must produce identical redacted outputs. Use the
 authenticated HTTPS edge in Clean Room for shared worker transport.

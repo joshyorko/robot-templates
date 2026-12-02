@@ -20,6 +20,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from cleanroom.metadata import seal
 from cleanroom.recorder import Recorder, report, start_server
 from redactor.corpus import generate
 from redactor.integrity import source_digest
@@ -265,6 +266,8 @@ class Lab:
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             raise RuntimeError("Publish did not return canonical environment digest")
         self.manifest["environment_digest"] = digest
+        seal(self.rcc, self.root, self.root / "carrier", digest)
+        self.manifest["metadata_roots_sha256"] = sha(self.root / "metadata-roots.json")
         self.json_exec(name, ["rcc", "env", "export", "--artifact", digest, "--provider", "local",
                       "--output", "/run-data/environment.rcca"], "export")
         self.manifest["archive"] = archive_info(self.root / "environment.rcca")
@@ -287,14 +290,15 @@ class Lab:
             "status": "not-demonstrated", "reason": "Rotation is optional; no trusted carrier update performed",
             "environment_payload_uploaded_bytes": repeated.get("uploadedBytes")})
         self.execute(name, ["rcc", "env", "acquire", "--archive", "/run-data/environment.rcca",
-                     *self.trust_args(), "--json"], "builder-strict-acquire")
+                     *self.trust_args("/run-data/metadata-roots.json", "/rcc-home/metadata-state"), "--json"], "builder-strict-acquire")
         self.command([self.engine, "stop", name], "stop-builder")
         for filename in ("seed", "signing.pem", "signing.der", "public.der"):
             (self.root / "secrets" / filename).unlink()
 
-    def trust_args(self):
+    def trust_args(self, metadata_roots="/metadata-roots.json", metadata_state="/work/metadata-state"):
         return ["--trust-carrier", "/carrier", "--trust-carrier-type", "filesystem",
-                "--trust-roots", "/roots.json", "--strict-remote"]
+                "--trust-roots", "/roots.json", "--metadata-trust-roots", metadata_roots,
+                "--metadata-state", metadata_state, "--strict-remote"]
 
     def edge(self):
         network = self.names["network"]
@@ -371,7 +375,9 @@ class Lab:
         mounts = [(self.rcc, "/usr/local/bin/rcc", True), (self.root / "source", "/src", True),
                   (directory / "home", "/rcc-home", False), (directory / "output", "/work/output", False),
                   (directory, "/work", False), (self.root / "carrier", "/carrier", True),
-                  (self.root / "roots.json", "/roots.json", True), (self.root / "corpus", "/corpus", True),
+                  (self.root / "roots.json", "/roots.json", True),
+                  (self.root / "metadata-roots.json", "/metadata-roots.json", True),
+                  (self.root / "corpus", "/corpus", True),
                   (self.root / "ca.pem", "/ca.pem", True)]
         if offline:
             mounts.append((self.root / "environment.rcca", "/environment.rcca", True))
